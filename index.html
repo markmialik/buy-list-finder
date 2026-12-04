@@ -7,6 +7,24 @@
 <meta name="theme-color" content="#f3f4f6" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0f1216" media="(prefers-color-scheme: dark)">
 <meta name="robots" content="noindex">
+<!-- What this page is allowed to load and talk to. Anything not listed here is blocked by
+     the browser, so a mistake in the code cannot pull in someone else's script or send your
+     list anywhere but your own database.
+       script-src  - this site's own files, plus the pinned supabase-js on jsDelivr
+       connect-src - only your Supabase project
+       img/style   - this site only (and small built-in data: images)
+       base-uri / form-action 'none' - nothing can redirect a form or rewrite link addresses
+     Links out to eBay and Facebook are normal navigation and are not affected. -->
+<meta http-equiv="Content-Security-Policy" content="
+  default-src 'none';
+  script-src 'self' https://cdn.jsdelivr.net;
+  style-src 'self';
+  img-src 'self' data:;
+  font-src 'self';
+  connect-src 'self' https://kofycejnijpnwjmtxzaf.supabase.co;
+  manifest-src 'self';
+  base-uri 'none';
+  form-action 'none'">
 <!-- No apple-mobile-web-app-capable on purpose: the home-screen icon must open
      in normal Safari so eBay/Facebook links hand off to their apps. -->
 <meta name="apple-mobile-web-app-title" content="Buy List">

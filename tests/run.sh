@@ -7,10 +7,17 @@ set -u
 
 cd "$(dirname "$0")/.." || exit 2
 
-if ! command -v osascript >/dev/null 2>&1; then
-  echo "osascript was not found. These tests run on a Mac." >&2
-  exit 2
+# On a Mac, run them the way they were written. Anywhere else (a Linux box, a cloud
+# session), run the same tests under Node.js through tests/node-shim.js.
+if command -v osascript >/dev/null 2>&1; then
+  osascript -l JavaScript tests/links.test.js
+  exit $?
 fi
 
-osascript -l JavaScript tests/links.test.js
-exit $?
+if command -v node >/dev/null 2>&1; then
+  node tests/node-shim.js
+  exit $?
+fi
+
+echo "Neither osascript (Mac) nor node was found, so the tests cannot run here." >&2
+exit 2

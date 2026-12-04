@@ -1,3 +1,6 @@
 # Personal data (imports, exports) never goes in the public repo
 data/
 .DS_Store
+
+# Test output (screenshots, reports) is made fresh each run
+tests/browser/out/
