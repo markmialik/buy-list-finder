@@ -3,9 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#eef0ea" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#10141c" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" id="theme-color" content="#10141c">
+<script>
+  // Appearance: dark unless changed in Settings (saved on this device).
+  // Runs before the page is drawn so it never flashes white.
+  (function () {
+    var t = 'dark';
+    try { t = localStorage.getItem('blf_theme') || 'dark'; } catch (e) {}
+    if (t !== 'light' && t !== 'auto') { t = 'dark'; }
+    document.documentElement.setAttribute('data-theme', t);
+    var dark = t === 'dark' || (t === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+    document.getElementById('theme-color').setAttribute('content', dark ? '#10141c' : '#eef0ea');
+  })();
+</script>
 <meta name="robots" content="noindex">
 <!-- No apple-mobile-web-app-capable on purpose: the home-screen icon must open
      in normal Safari so eBay/Facebook links hand off to their apps. -->
@@ -94,14 +105,14 @@
     <div class="meta-row">
       <div class="field-inline">
         <label for="category-filter" class="sr-only">Category</label>
-        <select id="category-filter"></select>
+        <select id="category-filter" aria-label="Show one section"></select>
       </div>
       <p id="count" class="count" aria-live="polite"></p>
     </div>
 
     <p id="arrange-hint" class="arrange-hint" hidden></p>
 
-    <ul id="list" class="list"></ul>
+    <div id="list" class="groups"></div>
     <div id="empty" class="empty" hidden>
       <p id="empty-text"></p>
       <button type="button" id="empty-action" class="btn" hidden></button>
@@ -153,6 +164,32 @@
           <label><input type="radio" name="status" value="bought"><span>Bought</span></label>
         </div>
       </fieldset>
+      <fieldset class="field money-fields" id="f-money" hidden>
+        <legend>What you paid and sold for</legend>
+        <div class="field-row">
+          <div class="field">
+            <label for="f-paid">Paid ($)</label>
+            <input id="f-paid" type="text" inputmode="decimal" autocomplete="off" aria-describedby="f-paid-err">
+            <p class="field-error" id="f-paid-err" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="f-paid-on">Date bought</label>
+            <input id="f-paid-on" type="date">
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="f-sold">Sold for ($)</label>
+            <input id="f-sold" type="text" inputmode="decimal" autocomplete="off" placeholder="not sold" aria-describedby="f-sold-err">
+            <p class="field-error" id="f-sold-err" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="f-sold-on">Date sold</label>
+            <input id="f-sold-on" type="date">
+          </div>
+        </div>
+        <p class="hint">Leave Sold blank until you sell it.</p>
+      </fieldset>
 
       <fieldset class="field">
         <legend>Priority</legend>
@@ -161,7 +198,19 @@
           <label><input type="radio" name="priority" value="normal"><span>Normal</span></label>
           <label><input type="radio" name="priority" value="low"><span>Low</span></label>
         </div>
+        <p class="hint">High puts it in Urgent at the top. Low moves it to the Low priority folder.</p>
       </fieldset>
+      <div class="field">
+        <label for="f-section">Section</label>
+        <select id="f-section">
+          <option value="tech">Tech</option>
+          <option value="home">Home</option>
+          <option value="clothing">Clothing &amp; gear</option>
+          <option value="cameras">Cameras</option>
+          <option value="watches">Watches</option>
+          <option value="other">Other</option>
+        </select>
+      </div>
 
       <div class="field">
         <label for="f-category">Category</label>
@@ -255,6 +304,18 @@
   </div>
 
   <div class="sheet-scroll">
+    <fieldset class="field">
+      <legend>Appearance</legend>
+      <div class="segs" id="theme-segs">
+        <label><input type="radio" name="theme" value="dark"><span>Dark</span></label>
+        <label><input type="radio" name="theme" value="auto"><span>Match device</span></label>
+        <label><input type="radio" name="theme" value="light"><span>Light</span></label>
+      </div>
+      <p class="hint">Saved on this device.</p>
+    </fieldset>
+
+    <hr class="divider">
+
     <form id="settings-form" novalidate>
       <div class="field">
         <label for="s-zip">Home ZIP</label>

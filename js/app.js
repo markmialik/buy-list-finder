@@ -30,6 +30,17 @@
   var CONFIDENCES = ['high', 'medium', 'low'];
   var CONDITION_LABEL = { any: 'Any', 'new': 'New', used: 'Used', for_parts: 'For parts' };
   var TOGGLES = ['highOnly', 'fbOnly', 'noAlert'];
+
+  // Sections (folders) on the page, in the order they appear.
+  // High priority items always sit in Urgent, low priority ones in Low priority.
+  var SECTIONS = ['tech', 'home', 'clothing', 'cameras', 'watches', 'other'];
+  var GROUPS = ['urgent'].concat(SECTIONS, ['low']);
+  var GROUP_LABEL = {
+    urgent: 'Urgent', tech: 'Tech', home: 'Home', clothing: 'Clothing & gear',
+    cameras: 'Cameras', watches: 'Watches', other: 'Other', low: 'Low priority'
+  };
+  var COLLAPSED_KEY = 'blf_collapsed_v1';  // which folders are closed, kept on this device
+  var THEME_KEY = 'blf_theme';             // Dark / Match device / Light, kept on this device
   var REFRESH_AFTER_MS = 60 * 1000;
   var ORDER_SAVE_DELAY_MS = 500;           // quick taps in Arrange mode make one save
   var SWEEP_KEY = 'blf_sweep_v1';          // Quick check progress
@@ -53,6 +64,7 @@
     query: '',
     expandedId: null,       // string id
     arrange: false,         // Arrange mode (move items up and down)
+    collapsed: loadCollapsed(),   // { low: true, ... } folders that are closed
     lastRefresh: 0
   };
   var refreshing = false;
@@ -318,18 +330,80 @@
 
   function catKey(c) { return str(c).trim().toLowerCase(); }
 
+  // Which folder an item shows in.
+  function groupOf(item) {
+    if (item.priority === 'high') { return 'urgent'; }
+    if (item.priority === 'low') { return 'low'; }
+    return oneOf(item.section, SECTIONS, 'other');
+  }
+
+  function isBoughtView() { return state.status === 'bought'; }
+
+  // The items that pass the filters, in the order they are drawn: folder by
+  // folder, and inside a folder in your list order. The Bought view is
+  // newest purchase first instead.
+  function orderedItems() {
+    var shown = state.items.filter(matchesFilters).map(function (it, i) { return { it: it, i: i }; });
+    if (isBoughtView()) {
+      shown.sort(function (a, b) {
+        var da = str(a.it.paid_on), db = str(b.it.paid_on);
+        if (da !== db) { return da < db ? 1 : -1; }   // newest first, no date last
+        return a.i - b.i;
+      });
+    } else {
+      shown.sort(function (a, b) {
+        var ga = GROUPS.indexOf(groupOf(a.it)), gb = GROUPS.indexOf(groupOf(b.it));
+        return ga !== gb ? ga - gb : a.i - b.i;
+      });
+    }
+    return shown.map(function (x) { return x.it; });
+  }
+
+  // Same, without the items in closed folders. Quick check uses this: it goes
+  // through what you can see.
+  function visibleItems() {
+    if (isBoughtView() || state.arrange) { return orderedItems(); }
+    return orderedItems().filter(function (it) { return !state.collapsed[groupOf(it)]; });
+  }
+
+  // Ids of the shown items in the same folder as `id`, in order.
+  function groupIds(id) {
+    var it = itemById(id);
+    if (!it) { return []; }
+    var g = groupOf(it);
+    return idsOf(orderedItems().filter(function (x) { return groupOf(x) === g; }));
+  }
+
+  function loadCollapsed() {
+    try {
+      var v = JSON.parse(localStorage.getItem(COLLAPSED_KEY) || 'null');
+      if (v && typeof v === 'object') { return v; }
+    } catch (e) { /* ignore */ }
+    return { low: true };   // Low priority starts closed
+  }
+  function saveCollapsed() {
+    try { localStorage.setItem(COLLAPSED_KEY, JSON.stringify(state.collapsed)); } catch (e) { /* ignore */ }
+  }
+
+  // A plain date ("2026-12-03") as "Dec 3, 2026", read as a local date.
+  function fmtDay(ymd) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str(ymd));
+    if (!m) { return ''; }
+    var d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+  }
+  function todayYmd() {
+    var d = new Date();
+    function two(n) { return (n < 10 ? '0' : '') + n; }
+    return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate());
+  }
+
   function matchesFilters(item) {
     if (state.status !== 'all' && item.status !== state.status) { return false; }
     if (state.highOnly && item.priority !== 'high') { return false; }
     if (state.fbOnly && item.search_on !== 'facebook') { return false; }
     if (state.noAlert && !needsAlert(item)) { return false; }
-    if (state.category) {
-      if (state.category === NO_CATEGORY) {
-        if (nonEmpty(item.category)) { return false; }
-      } else if (catKey(item.category) !== catKey(state.category)) {
-        return false;
-      }
-    }
+    if (state.category && groupOf(item) !== state.category) { return false; }   // "show one section" menu
     var q = state.query.trim().toLowerCase();
     if (q) {
       var hay = [item.name, item.what_counts, item.my_notes, item.research_notes].map(str).join('\n').toLowerCase();
@@ -505,7 +579,7 @@
   //   arranging the items around you. A short message says where it went.
   function moveItem(id, kind, n, focusKey) {
     id = String(id);
-    var next = reorder(idsOf(state.items), idsOf(state.items.filter(matchesFilters)), id, kind, n);
+    var next = reorder(idsOf(state.items), groupIds(id), id, kind, n);   // moves stay inside the folder
     if (!next) { return false; }
     var stay = kind === 'top' || kind === 'to';
     var scrollY = window.scrollY;            // where you are, before the list is rebuilt
@@ -515,12 +589,11 @@
     renderList(focusKey);
     if (stay) {
       window.scrollTo(0, scrollY);           // put the page back exactly where it was
-      var shown = state.items.filter(matchesFilters);
-      var place = 0;
-      shown.forEach(function (it, i) { if (String(it.id) === id) { place = i + 1; } });
+      var place = groupIds(id).indexOf(id) + 1;
       var moved = itemById(id);
       var name = (moved && str(moved.name)) || '(no name)';
-      toast(place === 1 ? 'Moved to the top: ' + name : 'Moved to place ' + place + ': ' + name);
+      var where = moved ? GROUP_LABEL[groupOf(moved)] : '';
+      toast(place === 1 ? 'Moved to the top of ' + where + ': ' + name : 'Moved to place ' + place + ' in ' + where + ': ' + name);
     } else {
       var li = $('list').querySelector('[data-id="' + id.replace(/"/g, '') + '"]');
       if (li && li.scrollIntoView) { li.scrollIntoView({ block: 'nearest' }); }
@@ -558,13 +631,13 @@
   var movingId = null;
 
   function openMoveDialog(id) {
-    var shown = state.items.filter(matchesFilters);
-    var idx = -1;
-    shown.forEach(function (it, i) { if (String(it.id) === String(id)) { idx = i; } });
+    var ids = groupIds(id);
+    var idx = ids.indexOf(String(id));
     if (idx === -1) { return; }
     movingId = String(id);
-    $('move-text').textContent = '“' + (str(shown[idx].name) || '(no name)') + '” is at ' + (idx + 1) + ' of ' +
-      shown.length + '. Enter a position from 1 to ' + shown.length + '.';
+    var it = itemById(id);
+    $('move-text').textContent = '“' + (str(it.name) || '(no name)') + '” is at ' + (idx + 1) + ' of ' +
+      ids.length + ' in ' + GROUP_LABEL[groupOf(it)] + '. Enter a position from 1 to ' + ids.length + '.';
     $('move-input').value = String(idx + 1);
     $('move-err').textContent = '';
     $('move-input').removeAttribute('aria-invalid');
@@ -576,7 +649,7 @@
 
   function submitMove(ev) {
     ev.preventDefault();
-    var count = state.items.filter(matchesFilters).length;
+    var count = groupIds(movingId).length;
     var raw = $('move-input').value.trim();
     if (!/^\d+$/.test(raw) || Number(raw) < 1 || Number(raw) > count) {
       $('move-err').textContent = 'Enter a whole number from 1 to ' + count + '.';
@@ -623,26 +696,18 @@
     }
   }
 
+  // The "show one section" menu above the list.
   function renderCategorySelect() {
     var sel = $('category-filter');
-    var cats = categoriesInUse();
-    var valid = state.category === '' || state.category === NO_CATEGORY ||
-      cats.some(function (c) { return catKey(c) === catKey(state.category); });
-    if (!valid) { state.category = ''; }
-
+    var present = {};
+    state.items.forEach(function (it) { present[groupOf(it)] = true; });
+    if (state.category && !present[state.category]) { state.category = ''; }
     clear(sel);
-    sel.appendChild(h('option', { value: '' }, 'All categories'));
-    cats.forEach(function (c) {
-      var o = document.createElement('option');
-      o.value = c;
-      o.textContent = c;
-      sel.appendChild(o);
+    sel.appendChild(h('option', { value: '' }, 'All sections'));
+    GROUPS.forEach(function (g) {
+      if (present[g]) { sel.appendChild(h('option', { value: g }, GROUP_LABEL[g])); }
     });
-    if (state.items.some(function (it) { return !nonEmpty(it.category); })) {
-      sel.appendChild(h('option', { value: NO_CATEGORY }, 'No category'));
-    }
     sel.value = state.category;
-    if (sel.value !== state.category) { sel.value = ''; state.category = ''; }
   }
 
   // Keep keyboard focus on the "same" control after the list is rebuilt.
@@ -653,15 +718,32 @@
 
     var list = $('list');
     clear(list);
-    var shown = state.items.filter(matchesFilters);
+    list.classList.toggle('is-bought-view', isBoughtView());
+    var shown = orderedItems();
     var frag = document.createDocumentFragment();
-    if (state.arrange) {
-      shown.forEach(function (item, i) { frag.appendChild(buildArrangeItem(item, i + 1, shown.length)); });
+    if (isBoughtView()) {
+      // Bought: totals at the top, then everything you bought, newest first.
+      if (shown.length) {
+        frag.appendChild(buildMoneySummary(shown));
+        var ul = h('ul', { 'class': 'list' });
+        shown.forEach(function (item) { ul.appendChild(buildItem(item, null)); });
+        frag.appendChild(ul);
+      }
     } else {
-      // The number on each row is its place in the whole list, not in this view.
-      var posById = {};
-      state.items.forEach(function (it, i) { posById[String(it.id)] = i + 1; });
-      shown.forEach(function (item) { frag.appendChild(buildItem(item, posById[String(item.id)])); });
+      // One block per folder: a header you can tap to open or close it,
+      // then its items numbered 1, 2, 3...
+      GROUPS.forEach(function (g) {
+        var items = shown.filter(function (it) { return groupOf(it) === g; });
+        if (!items.length) { return; }
+        var closed = !state.arrange && !!state.collapsed[g];
+        frag.appendChild(buildGroupHead(g, items.length, closed));
+        if (closed) { return; }
+        var gul = h('ul', { 'class': 'list', id: 'group-' + g });
+        items.forEach(function (item, i) {
+          gul.appendChild(state.arrange ? buildArrangeItem(item, i + 1, items.length) : buildItem(item, i + 1));
+        });
+        frag.appendChild(gul);
+      });
     }
     list.appendChild(frag);
     renderArrangeHint(shown.length, state.items.length);
@@ -679,8 +761,8 @@
     var hint = $('arrange-hint');
     hint.hidden = !state.arrange;
     if (!state.arrange) { hint.textContent = ''; return; }
-    hint.textContent = 'Use \u25B2 \u25BC and Top, or tap a number to type a position.' +
-      (shownCount !== total ? ' Numbers count only the items shown. Hidden items keep their place.' : '');
+    hint.textContent = 'Use \u25B2 \u25BC and Top, or tap a number to type a position. Items move within their section. ' +
+      'To move one to Urgent or Low priority, change its priority.';
   }
 
   function renderEmpty(shownCount, total) {
@@ -725,16 +807,84 @@
   // ---------------------------------------------------------------------------
   // What it usually sells for, in a few words. Nothing when there's no data
   // (the row stays clean instead of saying "No price data").
-  function priceLine(item) {
+  function priceText(item) {
     var usual = num(item.usual_price);
     var low = num(item.sold_low);
     var high = num(item.sold_high);
-    var text = '';
-    if (usual !== null) { text = 'Usually ' + money(usual); }
-    else if (low !== null && high !== null) { text = 'Sold ' + (low === high ? money(low) : money(low) + '–' + money(high)); }
-    else if (low !== null) { text = 'Sold from ' + money(low); }
-    else if (high !== null) { text = 'Sold up to ' + money(high); }
+    if (usual !== null) { return 'Usually ' + money(usual); }
+    if (low !== null && high !== null) { return 'Sold ' + (low === high ? money(low) : money(low) + '–' + money(high)); }
+    if (low !== null) { return 'Sold from ' + money(low); }
+    if (high !== null) { return 'Sold up to ' + money(high); }
+    return '';
+  }
+  function priceLine(item) {
+    var text = priceText(item);
     return text ? h('span', { 'class': 'price' }, text) : null;
+  }
+
+  // Folder header: name and count. Tap to open or close (not in Arrange mode).
+  function buildGroupHead(g, count, closed) {
+    var label = [h('span', { 'class': 'group-name' }, GROUP_LABEL[g]), h('span', { 'class': 'group-count' }, String(count))];
+    if (state.arrange) { return h('h2', { 'class': 'group-head group-' + g }, label); }
+    return h('h2', { 'class': 'group-head group-' + g },
+      h('button', {
+        type: 'button', 'class': 'group-btn', 'data-group': g, 'data-fk': 'grp:' + g,
+        'aria-expanded': closed ? 'false' : 'true'
+      }, label, h('span', { 'class': 'chev', 'aria-hidden': 'true' }, '›')));
+  }
+
+  function toggleGroup(g) {
+    if (GROUPS.indexOf(g) === -1) { return; }
+    state.collapsed[g] = !state.collapsed[g];
+    saveCollapsed();
+    renderList('grp:' + g);
+  }
+
+  function signedMoney(n) { return (n < 0 ? '−' : '+') + money(Math.abs(n)); }
+
+  // Bought items: the date you bought it, what you sold it for, and the profit.
+  function moneyLine(item) {
+    var paid = num(item.paid_price), sold = num(item.sold_price);
+    var parts = [];
+    if (nonEmpty(item.paid_on)) { parts.push('Bought ' + fmtDay(item.paid_on)); }
+    if (sold !== null) { parts.push('Sold for ' + money(sold) + (nonEmpty(item.sold_on) ? ' on ' + fmtDay(item.sold_on) : '')); }
+    if (paid === null && sold === null) { parts.push('Tap Edit to add what you paid'); }
+    var out = [h('span', { 'class': 'price' }, parts.join('. '))];
+    if (paid !== null && sold !== null) {
+      out.push(h('span', { 'class': 'profit ' + (sold - paid >= 0 ? 'is-up' : 'is-down') }, signedMoney(sold - paid)));
+    }
+    return out;
+  }
+
+  // Bought items: the tag shows what you paid.
+  function paidTag(item) {
+    var paid = num(item.paid_price);
+    if (paid === null) { return null; }
+    return h('span', { 'class': 'pricetag is-paid' },
+      h('span', { 'aria-hidden': 'true' }, money(paid)),
+      h('span', { 'class': 'sr-only' }, 'Paid ' + money(paid)));
+  }
+
+  // Totals at the top of the Bought view.
+  function buildMoneySummary(items) {
+    var spent = 0, nPaid = 0, got = 0, nSold = 0, profit = 0, nBoth = 0;
+    items.forEach(function (it) {
+      var paid = num(it.paid_price), sold = num(it.sold_price);
+      if (paid !== null) { spent += paid; nPaid += 1; }
+      if (sold !== null) { got += sold; nSold += 1; }
+      if (paid !== null && sold !== null) { profit += sold - paid; nBoth += 1; }
+    });
+    function stat(label, value, sub, cls) {
+      return h('div', { 'class': 'stat' + (cls ? ' ' + cls : '') },
+        h('span', { 'class': 'stat-label' }, label),
+        h('span', { 'class': 'stat-value' }, value),
+        h('span', { 'class': 'stat-sub' }, sub));
+    }
+    return h('div', { 'class': 'money-summary' },
+      stat('Spent', money(spent), plural(nPaid, 'item', 'items')),
+      stat('Sold', money(got), plural(nSold, 'item', 'items')),
+      stat('Profit', nBoth ? signedMoney(profit) : '$0', nBoth ? 'on ' + plural(nBoth, 'sale', 'sales') : 'nothing sold yet',
+        nBoth ? (profit >= 0 ? 'is-up' : 'is-down') : ''));
   }
 
   // The price tag on the right of each row: your target price (solid tag),
@@ -778,7 +928,8 @@
     }
     if (item.search_on === 'facebook') { out.push(badge('FB only')); }
     if (item.status === 'paused') { out.push(badge('Paused')); }
-    if (item.status === 'bought') { out.push(badge('Bought')); }
+    if (item.status === 'bought' && !isBoughtView()) { out.push(badge('Bought')); }
+    if (num(item.sold_price) !== null) { out.push(badge('Sold')); }
     return out;
   }
 
@@ -834,9 +985,10 @@
             : null,
           h('span', { 'class': 'name' }, str(item.name) || '(no name)'),
           h('span', { 'class': 'id' }, '#' + id)),
-        // One small line under the name: usual price, then the badges
-        h('span', { 'class': 'meta' }, priceLine(item), badgesFor(item))),
-      priceTag(item),
+        // One small line under the name: usual price (or, once bought, what
+        // you paid and sold for), then the badges
+        h('span', { 'class': 'meta' }, status === 'bought' ? moneyLine(item) : priceLine(item), badgesFor(item))),
+      status === 'bought' ? paidTag(item) : priceTag(item),
       h('span', { 'class': 'chev', 'aria-hidden': 'true' }, '›'));
     li.appendChild(row);
     if (expanded) { li.appendChild(buildDetail(item)); }
@@ -1044,7 +1196,7 @@
   function toggleExpand(id) {
     id = String(id);
     state.expandedId = state.expandedId === id ? null : id;
-    var lis = $('list').children;
+    var lis = $('list').querySelectorAll('li.item');
     var openLi = null;
     for (var i = 0; i < lis.length; i++) {
       var li = lis[i];
@@ -1135,7 +1287,7 @@
 
   // Items in the current view that can be searched on this site, in list order.
   function sweepEligible(site) {
-    return state.items.filter(matchesFilters).filter(function (it) { return !!sweepUrl(site, it); });
+    return visibleItems().filter(function (it) { return !!sweepUrl(site, it); });
   }
 
   function stepUrl(sw, i) { return sweepUrl(sw.site, itemById(sw.ids[i])); }
@@ -1275,7 +1427,6 @@
 
     var item = itemById(sw.ids[sw.index]);
     if (!item) { return null; }
-    var t = effectiveTarget(item);
     return {
       mode: 'ready',
       last: last,
@@ -1284,10 +1435,35 @@
       total: sw.ids.length,
       name: str(item.name) || '(no name)',
       id: String(item.id),
-      target: t ? 'Target ' + money(t.value) + ' (' + t.label + ')' : 'No target',
+      deal: dealFor(item),
+      usual: priceText(item),
       hint: (sw.site === 'facebook' && IS_IOS) ? fbAppHint(item, state.settings || {}) : '',
       url: stepUrl(sw, sw.index)
     };
+  }
+
+  // The "good deal" price for Quick check: your own target if you set one,
+  // otherwise the suggested target from research, otherwise your max price.
+  function dealFor(item) {
+    var t = effectiveTarget(item);
+    if (t) { return { kind: 'target', mine: t.label === 'yours', value: t.value }; }
+    var max = num(item.max_price);
+    if (max !== null) { return { kind: 'cap', value: max }; }
+    return null;
+  }
+
+  // Big price tag + what it means, shown before you tap Open next.
+  function buildDeal(v) {
+    if (!v.deal) {
+      return h('p', { 'class': 'check-target' }, 'No price info yet' + (v.usual ? '. ' + v.usual : '') + '.');
+    }
+    var cap = v.deal.kind === 'cap';
+    return h('div', { 'class': 'check-deal' },
+      h('span', { 'class': 'pricetag big' + (cap ? ' is-cap' : '') + (v.deal.mine ? ' is-mine' : '') }, money(v.deal.value)),
+      h('span', { 'class': 'check-deal-text' },
+        h('span', { 'class': 'check-deal-label' },
+          cap ? 'Your max price' : (v.deal.mine ? 'Good deal: your target or less' : 'Good deal: this or less')),
+        h('span', { 'class': 'check-deal-usual' }, v.usual || (cap ? 'No research yet' : ''))));
   }
 
   function checkButton(label, fk, cls, onClick) {
@@ -1367,7 +1543,7 @@
     inner.appendChild(h('p', { 'class': 'check-next-label' }, 'Next'));
     inner.appendChild(h('p', { 'class': 'check-name' },
       v.name, ' ', h('span', { 'class': 'id' }, '#' + v.id)));
-    inner.appendChild(h('p', { 'class': 'check-target' }, v.target));
+    inner.appendChild(buildDeal(v));
     if (v.hint) { inner.appendChild(h('p', { 'class': 'check-hint' }, v.hint)); }
 
     // The main button comes first: one tap per item.
@@ -1684,7 +1860,7 @@
   var editorSnapshot = '';
   var editorBusy = false;
 
-  var ERR_IDS = ['f-name', 'f-min', 'f-max', 'f-distance', 'f-target'];
+  var ERR_IDS = ['f-name', 'f-min', 'f-max', 'f-distance', 'f-target', 'f-paid', 'f-sold'];
 
   function setRadio(form, name, value) {
     var inputs = form.querySelectorAll('input[name="' + name + '"]');
@@ -1731,7 +1907,12 @@
       target: $('f-target').value,
       notes: $('f-notes').value,
       ebay_alert: $('f-ebay-alert').checked,
-      fb_alert: $('f-fb-alert').checked
+      fb_alert: $('f-fb-alert').checked,
+      section: $('f-section').value,
+      paid: $('f-paid').value,
+      paid_on: $('f-paid-on').value,
+      sold: $('f-sold').value,
+      sold_on: $('f-sold-on').value
     };
   }
 
@@ -1770,6 +1951,9 @@
     var min = parseMoney(r.min, errors, 'f-min', 'Min price');
     var max = parseMoney(r.max, errors, 'f-max', 'Max price');
     var target = parseMoney(r.target, errors, 'f-target', 'Target');
+    var paid = parseMoney(r.paid, errors, 'f-paid', 'Paid');
+    var sold = parseMoney(r.sold, errors, 'f-sold', 'Sold for');
+    function day(v) { return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null; }   // blank or a real date
     if (min !== null && max !== null && min > max && !errors['f-min'] && !errors['f-max']) {
       errors['f-max'] = 'Max price must be at least the min price.';
     }
@@ -1802,7 +1986,12 @@
         my_target: target,
         my_notes: text(r.notes),
         ebay_alert: !!r.ebay_alert,
-        fb_alert: !!r.fb_alert
+        fb_alert: !!r.fb_alert,
+        section: oneOf(r.section, SECTIONS, 'other'),
+        paid_price: paid,
+        paid_on: day(r.paid_on),
+        sold_price: sold,
+        sold_on: day(r.sold_on)
       }
     };
   }
@@ -1839,8 +2028,13 @@
     var it = item || {
       name: '', search_on: 'both', status: 'hunting', priority: 'normal', category: '', condition: 'any',
       min_price: null, max_price: null, distance_mi: null, what_counts: '', my_target: null, my_notes: '',
-      ebay_alert: false, fb_alert: false
+      ebay_alert: false, fb_alert: false,
+      // A new item goes in the section you're looking at, if you picked one
+      section: SECTIONS.indexOf(state.category) !== -1 ? state.category : 'other',
+      paid_price: null, paid_on: null, sold_price: null, sold_on: null
     };
+    if (!item && state.category === 'urgent') { it.priority = 'high'; }
+    if (!item && state.category === 'low') { it.priority = 'low'; }
 
     $('editor-title').textContent = item ? 'Edit item' : 'Add item';
     fillCategoryList();
@@ -1858,6 +2052,12 @@
     $('f-notes').value = str(it.my_notes);
     $('f-ebay-alert').checked = !!it.ebay_alert;
     $('f-fb-alert').checked = !!it.fb_alert;
+    $('f-section').value = oneOf(it.section, SECTIONS, 'other');
+    $('f-paid').value = numToInput(it.paid_price);
+    $('f-paid-on').value = str(it.paid_on);
+    $('f-sold').value = numToInput(it.sold_price);
+    $('f-sold-on').value = str(it.sold_on);
+    syncMoneyFields(false);
 
     var research = $('editor-research');
     research.hidden = !item;
@@ -1877,6 +2077,14 @@
     $('editor').querySelector('.sheet-scroll').scrollTop = 0;
     editorSnapshot = JSON.stringify(editorRaw());
     if (!item) { $('f-name').focus(); }
+  }
+
+  // The paid / sold fields show only when Status is Bought. Picking Bought
+  // fills in today's date (you can change it).
+  function syncMoneyFields(justPicked) {
+    var bought = getRadio($('editor-form'), 'status') === 'bought';
+    $('f-money').hidden = !bought;
+    if (bought && justPicked && !$('f-paid-on').value) { $('f-paid-on').value = todayYmd(); }
   }
 
   function closeEditor() {
@@ -1988,6 +2196,10 @@
         ev.target.removeAttribute('aria-invalid');
       }
     });
+    // Picking Bought shows the paid / sold fields.
+    $('editor-form').addEventListener('change', function (ev) {
+      if (ev.target && ev.target.name === 'status') { syncMoneyFields(true); }
+    });
     $('editor-cancel').addEventListener('click', cancelEditor);
     $('editor-x').addEventListener('click', cancelEditor);
     $('editor-delete').addEventListener('click', deleteFromEditor);
@@ -1999,7 +2211,24 @@
   // ---------------------------------------------------------------------------
   // Settings sheet
   // ---------------------------------------------------------------------------
+  function currentTheme() {
+    var t = 'dark';
+    try { t = localStorage.getItem(THEME_KEY) || 'dark'; } catch (e) { /* ignore */ }
+    return oneOf(t, ['dark', 'auto', 'light'], 'dark');
+  }
+
+  // Switch Dark / Match device / Light right away and remember it on this device.
+  function applyTheme(t) {
+    t = oneOf(t, ['dark', 'auto', 'light'], 'dark');
+    try { localStorage.setItem(THEME_KEY, t); } catch (e) { /* ignore */ }
+    document.documentElement.setAttribute('data-theme', t);
+    var dark = t === 'dark' || (t === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    var meta = $('theme-color');
+    if (meta) { meta.setAttribute('content', dark ? '#10141c' : '#eef0ea'); }
+  }
+
   function openSettings() {
+    setRadio($('settings'), 'theme', currentTheme());
     var s = state.settings || {};
     $('s-zip').value = str(s.home_zip);
     $('s-fbloc').value = str(s.fb_location_id);
@@ -2132,6 +2361,7 @@
         ev.target.removeAttribute('aria-invalid');
       }
     });
+    $('theme-segs').addEventListener('change', function (ev) { applyTheme(ev.target.value); });
     $('pw-form').addEventListener('submit', changePasswordForm);
     $('btn-signout').addEventListener('click', signOutNow);
     $('confirm').addEventListener('close', syncModalClass);
@@ -2163,6 +2393,8 @@
     });
 
     $('list').addEventListener('click', function (ev) {
+      var gb = ev.target.closest ? ev.target.closest('.group-btn') : null;
+      if (gb) { toggleGroup(gb.dataset.group); return; }
       var act = ev.target.closest ? ev.target.closest('[data-act]') : null;
       if (act) {   // Arrange mode buttons
         var holder = act.closest('li');
@@ -2204,12 +2436,16 @@
     btn.disabled = true;
     btn.textContent = 'Adding…';
     try {
-      var row = await DB.addItem({ name: name, search_on: 'both', status: 'hunting', priority: 'normal', condition: 'any' });
+      var fields = { name: name, search_on: 'both', status: 'hunting', priority: 'normal', condition: 'any' };
+      if (SECTIONS.indexOf(state.category) !== -1) { fields.section = state.category; }
+      if (state.category === 'urgent') { fields.priority = 'high'; }
+      if (state.category === 'low') { fields.priority = 'low'; }
+      var row = await DB.addItem(fields);
       mergeItem(row);
       saveCache();
       input.value = '';
       renderAll();
-      toast('Added to the top: ' + name + (matchesFilters(row) ? '' : ' (the current filters hide it)'));
+      toast('Added to the top of ' + GROUP_LABEL[groupOf(row)] + ': ' + name + (matchesFilters(row) ? '' : ' (the current filters hide it)'));
     } catch (e) {
       handleError(e, "Couldn't add the item.");
     } finally {

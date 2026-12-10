@@ -52,8 +52,36 @@
   --dock-h: 64px;
 }
 
+/* Dark colours. Dark is the default (Settings > Appearance can change it). */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #10141c;
+  --sheet: #181e29;
+  --sheet-2: #202734;
+  --ink: #e8ebf1;
+  --ink-2: #9aa3b5;
+  --rule: #283041;
+  --rule-strong: #364055;
+  --act: #8aa4ff;
+  --on-act: #0f1530;
+  --tag: #dcc68f;
+  --tag-ink: #2a2009;
+  --tag-edge: #dcc68f;
+  --star: #e9b44c;
+  --ebay: #4062d6;
+  --ending: #a85a22;
+  --fb: #7356c9;
+  --danger: #ff8a80;
+  --ok: #6fd08c;
+  --note-bg: #2c2717;
+  --note-ink: #f1e3bd;
+  --focus: #8aa4ff;
+  --lift: none;
+}
+:root[data-theme="light"] { color-scheme: light; }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root[data-theme="auto"] {
+    color-scheme: dark;
     --paper: #10141c;
     --sheet: #181e29;
     --sheet-2: #202734;
@@ -253,8 +281,9 @@ button { touch-action: manipulation; }
 }
 .segs input:checked + span { background: var(--sheet); color: var(--ink); box-shadow: 0 1px 3px rgba(23, 32, 58, .18); }
 .segs input:focus-visible + span { outline: 3px solid var(--focus); outline-offset: -3px; }
+:root[data-theme="dark"] .segs input:checked + span { background: var(--rule-strong); box-shadow: none; }
 @media (prefers-color-scheme: dark) {
-  .segs input:checked + span { background: var(--rule-strong); box-shadow: none; }
+  :root[data-theme="auto"] .segs input:checked + span { background: var(--rule-strong); box-shadow: none; }
 }
 
 .check {
@@ -369,9 +398,36 @@ body.is-arranging .quick-add { display: none; }   /* nothing to add while arrang
 }
 .count { flex: none; color: var(--ink-2); font-size: 14px; font-stretch: var(--narrow); font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
 
-/* The list is one sheet with lines between items */
+/* Folders: a header, then the folder's items on one sheet */
+.groups { margin-top: 4px; }
+.group-head { margin: 18px 0 6px; font-size: 15px; font-weight: 700; }
+.group-head:first-child { margin-top: 6px; }
+.group-btn, .group-head:not(:has(.group-btn)) {
+  display: flex; align-items: center; gap: 8px;
+  width: 100%; min-height: 40px;
+  padding: 0 4px;
+  border: 0; background: none; color: var(--ink);
+  font: inherit; text-align: left;
+  cursor: pointer;
+}
+.group-name { font-size: 17px; font-weight: 750; letter-spacing: -.01em; }
+.group-count {
+  min-width: 24px; padding: 0 7px;
+  border-radius: 999px;
+  background: var(--sheet-2);
+  color: var(--ink-2);
+  font-size: 13px; font-weight: 650; font-stretch: var(--narrow); line-height: 22px; text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.group-btn .chev { margin-left: auto; transform: rotate(90deg); color: var(--ink-2); }
+.group-btn[aria-expanded="false"] .chev { transform: none; }
+.group-urgent .group-name { color: var(--star); }
+.group-urgent .group-name::before { content: "★ "; }
+.group-low .group-name, .group-low .group-count { opacity: .75; }
+
+/* One folder's items: one sheet with lines between them */
 .list {
-  list-style: none; margin: 6px 0 0; padding: 0;
+  list-style: none; margin: 0; padding: 0;
   background: var(--sheet);
   border: 1px solid var(--rule);
   border-radius: 16px;
@@ -390,6 +446,8 @@ body.is-arranging .quick-add { display: none; }   /* nothing to add while arrang
 }
 .item.is-paused > .row,
 .item.is-bought > .row { opacity: .55; }
+.is-bought-view .item.is-bought > .row { opacity: 1; }   /* the Bought view is about these: don't fade them */
+#group-urgent .star { display: none; }                   /* the Urgent header already has the star */
 
 .row {
   display: flex; align-items: center; gap: 10px;
@@ -474,6 +532,31 @@ body.is-arranging .quick-add { display: none; }   /* nothing to add while arrang
   transition: transform .15s ease;
 }
 .row[aria-expanded="true"] .chev { transform: rotate(90deg); color: var(--ink-2); }
+
+/* ---------- Bought: what you paid and sold for ---------- */
+
+.money-summary {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+  margin: 6px 0 12px;
+}
+.stat {
+  display: flex; flex-direction: column;
+  padding: 10px 12px;
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+}
+.stat-label { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.stat-value { font-size: 22px; font-weight: 750; font-stretch: var(--narrow); font-variant-numeric: tabular-nums; line-height: 1.2; }
+.stat-sub { font-size: 12px; color: var(--ink-2); }
+.stat.is-up .stat-value, .profit.is-up { color: var(--ok); }
+.stat.is-down .stat-value, .profit.is-down { color: var(--danger); }
+.profit { font-size: 14px; font-weight: 750; font-stretch: var(--narrow); font-variant-numeric: tabular-nums; }
+.money-fields { padding: 12px 12px 0; border: 1px solid var(--tag-edge); border-radius: 14px; background: var(--note-bg); }
+.money-fields > legend { padding: 0 6px; margin-left: -6px; }
+.money-fields .field { margin-bottom: 12px; }
+.money-fields .hint { margin: -4px 0 12px; }
+.money-fields input[type="date"] { -webkit-appearance: none; appearance: none; min-height: 44px; display: block; }
 
 /* ---------- Arrange mode ---------- */
 
@@ -716,6 +799,17 @@ body.is-arranging .fab { display: none; }
 .check-name { font-size: 28px; font-weight: 750; line-height: 1.15; letter-spacing: -.01em; overflow-wrap: anywhere; }
 .check-name .id { margin-left: 2px; font-size: 15px; font-weight: 500; }
 .check-target, .check-hint { margin-top: 3px; font-size: 14px; color: var(--ink-2); }
+.check-deal { display: flex; align-items: center; gap: 14px; margin-top: 10px; }
+.pricetag.big {
+  height: 44px; padding: 0 16px 0 26px;
+  font-size: 26px;
+  clip-path: polygon(16px 0, 100% 0, 100% 100%, 16px 100%, 0 50%);
+}
+.pricetag.big::before { left: 10px; width: 8px; height: 8px; margin-top: -4px; background: var(--sheet); }
+.pricetag.big.is-cap { height: 42px; padding: 0 14px; font-size: 24px; }
+.check-deal-text { display: flex; flex-direction: column; min-width: 0; }
+.check-deal-label { font-size: 15px; font-weight: 650; }
+.check-deal-usual { font-size: 14px; color: var(--ink-2); }
 .check-done { font-size: 19px; font-weight: 750; }
 .check-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
 .check-actions .btn { min-height: 48px; padding: 0 8px; }

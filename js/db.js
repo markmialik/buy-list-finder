@@ -27,7 +27,9 @@
   var OWNER_ITEM_FIELDS = [
     'name', 'search_on', 'status', 'priority',
     'category', 'condition', 'min_price', 'max_price', 'distance_mi',
-    'what_counts', 'ebay_alert', 'fb_alert', 'my_target', 'my_notes'
+    'what_counts', 'ebay_alert', 'fb_alert', 'my_target', 'my_notes',
+    // Which folder it sits in, and what you paid / sold it for
+    'section', 'paid_price', 'paid_on', 'sold_price', 'sold_on'
   ];
   var SETTINGS_FIELDS = ['home_zip', 'fb_location_id', 'default_fb_radius_mi'];
   var PAGE_SIZE = 1000;
