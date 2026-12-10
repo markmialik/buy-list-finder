@@ -723,37 +723,36 @@
   // ---------------------------------------------------------------------------
   // Rendering: one list item
   // ---------------------------------------------------------------------------
+  // What it usually sells for, in a few words. Nothing when there's no data
+  // (the row stays clean instead of saying "No price data").
   function priceLine(item) {
     var usual = num(item.usual_price);
     var low = num(item.sold_low);
     var high = num(item.sold_high);
-    var parts = [];
+    var text = '';
+    if (usual !== null) { text = 'Usually ' + money(usual); }
+    else if (low !== null && high !== null) { text = 'Sold ' + (low === high ? money(low) : money(low) + '–' + money(high)); }
+    else if (low !== null) { text = 'Sold from ' + money(low); }
+    else if (high !== null) { text = 'Sold up to ' + money(high); }
+    return text ? h('span', { 'class': 'price' }, text) : null;
+  }
 
-    if (usual !== null) {
-      parts.push(h('span', null, 'Usually ' + money(usual)));
-    } else if (low !== null && high !== null) {
-      parts.push(h('span', null, 'Sold ' + money(low) + '–' + money(high)));
-    } else if (low !== null) {
-      parts.push(h('span', null, 'Sold from ' + money(low)));
-    } else if (high !== null) {
-      parts.push(h('span', null, 'Sold up to ' + money(high)));
-    } else {
-      parts.push(h('span', null, 'No price data'));
-    }
-
+  // The price tag on the right of each row: your target price (solid tag),
+  // or, with no target, your max price (outlined tag). Nothing if neither is set.
+  function priceTag(item) {
     var t = effectiveTarget(item);
     if (t) {
-      parts.push(h('span', null, 'Target ' + money(t.value), h('em', { 'class': 'tag' }, ' (' + t.label + ')')));
-    } else {
-      parts.push(h('span', null, 'No target'));
+      return h('span', { 'class': 'pricetag' + (t.label === 'yours' ? ' is-mine' : '') },
+        h('span', { 'aria-hidden': 'true' }, money(t.value)),
+        h('span', { 'class': 'sr-only' }, 'Target ' + money(t.value) + ', ' + t.label));
     }
-
-    var kids = [];
-    parts.forEach(function (p, i) {
-      if (i > 0) { kids.push(' · '); }
-      kids.push(p);
-    });
-    return h('span', { 'class': 'price' }, kids);
+    var max = num(item.max_price);
+    if (max !== null) {
+      return h('span', { 'class': 'pricetag is-cap' },
+        h('span', { 'aria-hidden': 'true' }, '≤ ' + money(max)),
+        h('span', { 'class': 'sr-only' }, 'Max price ' + money(max)));
+    }
+    return null;
   }
 
   // `spoken` replaces the visible symbol for screen readers.
@@ -768,15 +767,15 @@
     var out = [];
     var cond = oneOf(item.condition, CONDITIONS, 'any');
     if (cond !== 'any') { out.push(badge(CONDITION_LABEL[cond])); }
+    // Max price shows here only when the price tag is busy showing a target.
     var max = num(item.max_price);
-    if (max !== null) { out.push(badge('≤ ' + money(max), 'Max price ' + money(max))); }
+    if (max !== null && effectiveTarget(item)) { out.push(badge('≤ ' + money(max), 'Max price ' + money(max))); }
     if (hasAnyAlert(item)) {
       var which = [];
       if (item.ebay_alert) { which.push('eBay'); }
       if (item.fb_alert) { which.push('Facebook'); }
       out.push(badge('🔔', 'Alert on: ' + which.join(' and ')));
     }
-    if (item.priority === 'high') { out.push(badge('★', 'High priority')); }
     if (item.search_on === 'facebook') { out.push(badge('FB only')); }
     if (item.status === 'paused') { out.push(badge('Paused')); }
     if (item.status === 'bought') { out.push(badge('Bought')); }
@@ -829,10 +828,15 @@
       h('span', { 'class': 'pos' }, pos ? String(pos) : ''),
       h('span', { 'class': 'row-main' },
         h('span', { 'class': 'row-title' },
+          // High priority: a star in front of the name
+          item.priority === 'high'
+            ? h('span', { 'class': 'star' }, h('span', { 'aria-hidden': 'true' }, '★'), h('span', { 'class': 'sr-only' }, 'High priority. '))
+            : null,
           h('span', { 'class': 'name' }, str(item.name) || '(no name)'),
           h('span', { 'class': 'id' }, '#' + id)),
-        priceLine(item),
-        h('span', { 'class': 'badges' }, badgesFor(item))),
+        // One small line under the name: usual price, then the badges
+        h('span', { 'class': 'meta' }, priceLine(item), badgesFor(item))),
+      priceTag(item),
       h('span', { 'class': 'chev', 'aria-hidden': 'true' }, '›'));
     li.appendChild(row);
     if (expanded) { li.appendChild(buildDetail(item)); }

@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#f3f4f6" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0f1216" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#eef0ea" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#10141c" media="(prefers-color-scheme: dark)">
 <meta name="robots" content="noindex">
 <!-- No apple-mobile-web-app-capable on purpose: the home-screen icon must open
      in normal Safari so eBay/Facebook links hand off to their apps. -->
@@ -14,6 +14,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="icon" href="icon.png" type="image/png">
+<link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -55,15 +56,10 @@
         <h1 class="app-title">Buy List</h1>
         <div class="search">
           <label for="search" class="sr-only">Search items</label>
-          <input id="search" type="search" placeholder="Search name, rules, notes" autocomplete="off"
+          <input id="search" type="search" placeholder="Search" autocomplete="off"
                  autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search">
         </div>
         <button type="button" id="btn-settings" class="icon-btn" aria-label="Settings">&#9881;</button>
-      </div>
-      <div class="topbar-actions" id="topbar-actions">
-        <button type="button" id="btn-check" class="btn">&#9654; Check</button>
-        <button type="button" id="btn-arrange" class="btn">Arrange</button>
-        <button type="button" id="btn-todo" class="btn">To do</button>
       </div>
       <div class="chips" id="chips" role="group" aria-label="Filters">
         <button type="button" class="chip" data-status="hunting" aria-pressed="true">Hunting</button>
@@ -88,11 +84,11 @@
     <form id="quick-add" class="quick-add" novalidate>
       <label for="quick-add-name" class="quick-add-label">Add something to look for</label>
       <div class="quick-add-row">
-        <input id="quick-add-name" type="text" maxlength="200" placeholder="e.g. seiko diver -solar"
+        <input id="quick-add-name" type="text" maxlength="200" placeholder="Add something to look for"
                autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done">
         <button type="submit" id="quick-add-btn" class="btn btn-primary">Add</button>
       </div>
-      <button type="button" id="quick-add-more" class="btn-text quick-add-more">More options (price, condition…)</button>
+      <button type="button" id="quick-add-more" class="btn-text quick-add-more">More options: price, condition, distance</button>
     </form>
 
     <div class="meta-row">
@@ -112,7 +108,15 @@
     </div>
   </main>
 
-  <button type="button" id="fab" class="fab" aria-label="Add item">+</button>
+  <!-- Bottom bar: the main actions, within thumb reach -->
+  <nav class="dock" id="topbar-actions" aria-label="Actions">
+    <div class="dock-inner">
+      <button type="button" id="btn-check" class="dock-btn">Check</button>
+      <button type="button" id="btn-arrange" class="dock-btn">Arrange</button>
+      <button type="button" id="btn-todo" class="dock-btn">To do</button>
+      <button type="button" id="fab" class="fab" aria-label="Add item with all options">+</button>
+    </div>
+  </nav>
 </div>
 
 <!-- ============ Editor sheet ============ -->
