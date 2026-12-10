@@ -1,6 +1,7 @@
 // Public on purpose: this key can't read anything without your sign-in.
-// Database rules allow only accounts in app_users to see or change data.
+// Buy List lives in the Mialik Dashboard database (tables start with buy_).
+// Database rules allow only emails in buy_list_users to see or change data.
 window.BUY_LIST_CONFIG = {
-  supabaseUrl: 'https://kofycejnijpnwjmtxzaf.supabase.co',
-  supabaseKey: 'sb_publishable_pTByxOck0V0vbyoJcd9myQ_wS3DOm5u',
+  supabaseUrl: 'https://wtwwxjtruskmnymyhagn.supabase.co',
+  supabaseKey: 'sb_publishable_sNt1px234pVOxW_pBfNY1w_4gcfyh2E',
 };

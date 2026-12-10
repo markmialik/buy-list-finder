@@ -11,7 +11,7 @@
  *    the same moment is never overwritten.
  *  - list_order is never sent by addItem / updateItem. The database numbers new
  *    items itself (end of the list). Only setOrder() changes the order, through
- *    the set_item_order function.
+ *    the set_buy_item_order function.
  *  - Every method rejects with an Error whose .message is readable by a person
  *    and whose .kind is 'network' | 'auth' | 'credentials' | 'other'.
  */
@@ -20,7 +20,9 @@
 
   // Fixed storage key so the page can tell (synchronously) whether a session
   // is probably stored before supabase-js has finished starting.
-  var STORAGE_KEY = 'blf-auth';
+  // Changed when the app moved to the dashboard database, so an old sign-in
+  // from the previous database is ignored and you sign in fresh once.
+  var STORAGE_KEY = 'blf-auth-dash';
 
   var OWNER_ITEM_FIELDS = [
     'name', 'search_on', 'status', 'priority',
@@ -200,7 +202,7 @@
     var all = [];
     var from = 0;
     for (;;) {
-      var res = await run(c.from('items').select('*')
+      var res = await run(c.from('buy_items').select('*')
         .order('list_order', { ascending: true, nullsFirst: false })
         .order('id', { ascending: true })
         .range(from, from + PAGE_SIZE - 1),
@@ -218,7 +220,7 @@
     if (typeof f.name !== 'string' || f.name.trim() === '') {
       throw makeError('Give the item a name.', 'other');
     }
-    var res = await run(need().from('items').insert(f).select().single(), "Couldn't add the item.");
+    var res = await run(need().from('buy_items').insert(f).select().single(), "Couldn't add the item.");
     return res.data;
   }
 
@@ -229,7 +231,7 @@
     if (Object.prototype.hasOwnProperty.call(f, 'name') && (typeof f.name !== 'string' || f.name.trim() === '')) {
       throw makeError('Give the item a name.', 'other');
     }
-    var res = await run(need().from('items').update(f).eq('id', id).select(), "Couldn't save the item.");
+    var res = await run(need().from('buy_items').update(f).eq('id', id).select(), "Couldn't save the item.");
     if (!res.data || res.data.length !== 1) {
       throw makeError("That item wasn't found. It may have been deleted. Pull to refresh.", 'other');
     }
@@ -238,7 +240,7 @@
 
   async function deleteItem(id) {
     if (id === null || id === undefined || id === '') { throw makeError('Missing item id.', 'other'); }
-    var res = await run(need().from('items').delete().eq('id', id).select('id'), "Couldn't delete the item.");
+    var res = await run(need().from('buy_items').delete().eq('id', id).select('id'), "Couldn't delete the item.");
     if (!res.data || res.data.length !== 1) {
       throw makeError("That item wasn't found. It may already be deleted.", 'other');
     }
@@ -252,7 +254,7 @@
     for (var i = 0; i < ids.length; i++) {
       if (!isFinite(ids[i]) || Math.floor(ids[i]) !== ids[i]) { throw makeError('Bad item id in the list order.', 'other'); }
     }
-    await run(need().rpc('set_item_order', { ordered_ids: ids }), "Couldn't save the new order.");
+    await run(need().rpc('set_buy_item_order', { ordered_ids: ids }), "Couldn't save the new order.");
     return true;
   }
 
@@ -260,7 +262,7 @@
   // Settings (single row, id = 1)
   // ---------------------------------------------------------------------------
   async function getSettings() {
-    var res = await run(need().from('settings').select('*').eq('id', 1).maybeSingle(), "Couldn't load settings.");
+    var res = await run(need().from('buy_settings').select('*').eq('id', 1).maybeSingle(), "Couldn't load settings.");
     return res.data || null;
   }
 
@@ -271,7 +273,7 @@
       if (s && Object.prototype.hasOwnProperty.call(s, k) && s[k] !== undefined) { f[k] = s[k]; }
     }
     if (Object.keys(f).length === 0) { throw makeError('Nothing to save.', 'other'); }
-    var res = await run(need().from('settings').update(f).eq('id', 1).select(), "Couldn't save settings.");
+    var res = await run(need().from('buy_settings').update(f).eq('id', 1).select(), "Couldn't save settings.");
     if (!res.data || res.data.length !== 1) {
       throw makeError("Settings weren't saved (no settings row found for this account).", 'other');
     }

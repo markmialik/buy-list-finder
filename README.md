@@ -35,8 +35,8 @@ On iPhone the Facebook app drops the filters, so for Facebook the panel repeats 
 ## How it works
 
 - The site is a plain web page (HTML, CSS and JavaScript). GitHub Pages hosts it for free. There is no server of our own.
-- Your list is stored in a private Supabase database.
-- Sign-in is required. Only accounts listed in the database's `app_users` table can read or change anything. The database's row-level security rules enforce this, not the web page.
+- Your list is stored in the Mialik Dashboard's Supabase database, in tables whose names start with `buy_` (`buy_items`, `buy_settings`, `buy_list_users`). Sign in with the same email and password as the dashboard.
+- Sign-in is required. Only emails listed in the database's `buy_list_users` table can read or change anything. The database's row-level security rules enforce this, not the web page.
 - The public key in `js/config.js` is safe to publish. On its own it cannot read or change anything, because reading needs a signed-in account.
 - The site never fetches or scrapes eBay or Facebook. It only builds links, which your phone then opens.
 
@@ -48,7 +48,7 @@ On iPhone the Facebook app drops the filters, so for Facebook the panel repeats 
 - `js/links.js`: builds the eBay and Facebook links. The only file that knows their URL codes.
 - `js/db.js`: reads and saves items in the database, including the list order.
 - `js/app.js`: the page's behaviour, showing items and handling buttons.
-- `supabase/migrations/`: the database setup (tables and security rules), applied in order.
+- `supabase/migrations/`: the database setup (tables and security rules). Files 001–003 built the old, separate Buy List database. File 004 is the setup in the dashboard database, and is the only one that applies now.
 - `tests/`: automatic tests for `js/links.js`. `tests/run.sh` runs them.
 - `manifest.webmanifest`, `icon.png`, `icon-512.png`: the home-screen icon and app settings.
 - `data/`: personal import files. `.gitignore` keeps it out of GitHub.
