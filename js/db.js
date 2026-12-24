@@ -261,6 +261,34 @@
   }
 
   // ---------------------------------------------------------------------------
+  // To do next (shared by all your devices)
+  // ---------------------------------------------------------------------------
+  async function listTodos() {
+    var res = await run(need().from('buy_todos').select('id, text, done').order('id', { ascending: true }),
+      "Couldn't load the to-do list.");
+    return res.data || [];
+  }
+
+  async function addTodo(text, done) {
+    var res = await run(need().from('buy_todos').insert({ text: text, done: !!done }).select('id, text, done').single(),
+      "Couldn't add the to-do.");
+    return res.data;
+  }
+
+  // Resolves to the saved row, or null when it was already deleted on another device.
+  async function setTodoDone(id, done) {
+    var res = await run(need().from('buy_todos').update({ done: !!done }).eq('id', id).select('id, text, done'),
+      "Couldn't save the to-do.");
+    return (res.data && res.data[0]) || null;
+  }
+
+  // Deleting one that is already gone is fine.
+  async function deleteTodos(ids) {
+    if (!ids.length) { return; }
+    await run(need().from('buy_todos').delete().in('id', ids), "Couldn't delete the to-do.");
+  }
+
+  // ---------------------------------------------------------------------------
   // Settings (single row, id = 1)
   // ---------------------------------------------------------------------------
   async function getSettings() {
@@ -297,6 +325,10 @@
     updateItem: updateItem,
     deleteItem: deleteItem,
     setOrder: setOrder,
+    listTodos: listTodos,
+    addTodo: addTodo,
+    setTodoDone: setTodoDone,
+    deleteTodos: deleteTodos,
     sortItems: sortItems,
     OWNER_ITEM_FIELDS: OWNER_ITEM_FIELDS.slice()
   };

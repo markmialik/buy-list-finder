@@ -45,7 +45,8 @@
   var ORDER_SAVE_DELAY_MS = 500;           // quick taps in Arrange mode make one save
   var SWEEP_KEY = 'blf_sweep_v1';          // Quick check progress
   var SWEEP_MAX_AGE_MS = 12 * 60 * 60 * 1000;
-  var TODO_KEY = 'blf_todo_v1';            // "To do next" list, kept on this device
+  var TODO_KEY = 'blf_todo_v1';            // to-dos on this device still waiting to be shared
+  var TODO_CACHE_KEY = 'blf_todo_cache_v1';   // copy of the shared to-do list, so it shows at once
   var TODO_MAX = 200;
   var TODO_TEXT_MAX = 200;
 
@@ -188,7 +189,10 @@
     } catch (e) { /* private mode / quota: not fatal */ }
   }
   function clearCache() {
-    try { localStorage.removeItem(CACHE_KEY); } catch (e) { /* ignore */ }
+    try {
+      localStorage.removeItem(CACHE_KEY);
+      localStorage.removeItem(TODO_CACHE_KEY);
+    } catch (e) { /* ignore */ }
   }
 
   // ---------------------------------------------------------------------------
@@ -231,7 +235,7 @@
   }
 
   function closeAllDialogs() {
-    ['editor', 'settings', 'confirm', 'check-sheet', 'move-dialog', 'todo-sheet'].forEach(function (id) {
+    ['editor', 'settings', 'confirm', 'check-sheet', 'move-dialog', 'todo-sheet', 'bought-dialog'].forEach(function (id) {
       var d = $(id);
       if (d.open) { d.close(); }
     });
@@ -239,7 +243,8 @@
 
   function syncModalClass() {
     var any = $('editor').open || $('settings').open || $('confirm').open ||
-      $('check-sheet').open || $('move-dialog').open || $('todo-sheet').open;
+      $('check-sheet').open || $('move-dialog').open || $('todo-sheet').open ||
+      $('bought-dialog').open;
     document.body.classList.toggle('modal-open', any);
   }
 
@@ -257,6 +262,7 @@
     clearSweepStorage();
     clearCache();
     closeAllDialogs();
+    forgetSharedTodos();
     setBanner('');
     clear($('list'));
     renderToolbar();
@@ -359,11 +365,26 @@
     return shown.map(function (x) { return x.it; });
   }
 
+  // A folder stays open, even if you closed it, while you search, while you
+  // arrange, and when you picked it in the "show one section" menu. Otherwise
+  // a closed folder would hide the very items you asked for.
+  function forcedOpen(g) {
+    return state.arrange || state.query.trim() !== '' || state.category === g;
+  }
+  function isClosed(g) { return !forcedOpen(g) && !!state.collapsed[g]; }
+
   // Same, without the items in closed folders. Quick check uses this: it goes
   // through what you can see.
   function visibleItems() {
-    if (isBoughtView() || state.arrange) { return orderedItems(); }
-    return orderedItems().filter(function (it) { return !state.collapsed[groupOf(it)]; });
+    if (isBoughtView()) { return orderedItems(); }
+    return orderedItems().filter(function (it) { return !isClosed(groupOf(it)); });
+  }
+
+  // Why an item you just saved is not on screen, or '' when it is.
+  function whyHidden(item) {
+    if (!matchesFilters(item)) { return 'the current filters hide it'; }
+    if (!isBoughtView() && isClosed(groupOf(item))) { return 'the ' + GROUP_LABEL[groupOf(item)] + ' folder is closed'; }
+    return '';
   }
 
   // Ids of the shown items in the same folder as `id`, in order.
@@ -415,12 +436,23 @@
     return true;
   }
 
+  // The price to aim for: your own target, otherwise the suggested one.
+  // Your max price always wins: a target above it is ignored (null), and the
+  // page shows your max instead.
   function effectiveTarget(item) {
+    var max = num(item.max_price);
     var mine = num(item.my_target);
-    if (mine !== null) { return { value: mine, label: 'yours' }; }
+    var t = mine !== null ? { value: mine, label: 'yours' } : null;
+    if (!t && num(item.suggested_target) !== null) { t = { value: num(item.suggested_target), label: 'suggested' }; }
+    return t && (max === null || t.value <= max) ? t : null;
+  }
+
+  // Says so when the suggested price was ignored because it is over your max.
+  function overMaxText(item) {
+    var max = num(item.max_price);
     var sug = num(item.suggested_target);
-    if (sug !== null) { return { value: sug, label: 'suggested' }; }
-    return null;
+    if (num(item.my_target) !== null || max === null || sug === null || sug <= max) { return ''; }
+    return 'Suggested ' + money(sug) + ' is over your max';
   }
 
   function categoriesInUse() {
@@ -735,7 +767,7 @@
       GROUPS.forEach(function (g) {
         var items = shown.filter(function (it) { return groupOf(it) === g; });
         if (!items.length) { return; }
-        var closed = !state.arrange && !!state.collapsed[g];
+        var closed = isClosed(g);
         frag.appendChild(buildGroupHead(g, items.length, closed));
         if (closed) { return; }
         var gul = h('ul', { 'class': 'list', id: 'group-' + g });
@@ -822,10 +854,10 @@
     return text ? h('span', { 'class': 'price' }, text) : null;
   }
 
-  // Folder header: name and count. Tap to open or close (not in Arrange mode).
+  // Folder header: name and count. Tap to open or close, unless it has to stay open.
   function buildGroupHead(g, count, closed) {
     var label = [h('span', { 'class': 'group-name' }, GROUP_LABEL[g]), h('span', { 'class': 'group-count' }, String(count))];
-    if (state.arrange) { return h('h2', { 'class': 'group-head group-' + g }, label); }
+    if (forcedOpen(g)) { return h('h2', { 'class': 'group-head group-' + g }, label); }
     return h('h2', { 'class': 'group-head group-' + g },
       h('button', {
         type: 'button', 'class': 'group-btn', 'data-group': g, 'data-fk': 'grp:' + g,
@@ -1057,6 +1089,7 @@
       if (conf) { bits.push(conf + ' confidence'); }
       rows.push(['Evidence', bits.join(' · ')]);
     }
+    if (overMaxText(item)) { rows.push(['Suggested', money(num(item.suggested_target)) + ', over your max so not used']); }
 
     var body = h('div', null);
     if (rows.length) { body.appendChild(facts(rows)); }
@@ -1110,12 +1143,12 @@
   function linksSection(item, settings) {
     var sites = searchedSites(item);
     var wrap = h('div', { 'class': 'links' });
-    var target = effectiveTarget(item);
+    var deal = dealFor(item);
 
     if (sites.indexOf('ebay') !== -1) {
       wrap.appendChild(linkButton(Links.buildEbayNewUrl(item, settings), 'eBay New', 'Buy It Now, newest first', 'ebay'));
       wrap.appendChild(linkButton(Links.buildEbayEndingUrl(item, settings), 'eBay Ending soon',
-        target ? 'Max bid ' + money(target.value) : 'Auctions, ending soonest', 'ending'));
+        deal ? 'Max bid ' + money(deal.value) : 'Auctions, ending soonest', 'ending'));
     }
     if (sites.indexOf('facebook') !== -1) {
       var fbUrl = facebookUrl(item, settings);
@@ -1127,6 +1160,9 @@
         wrap.appendChild(fbBtn);
       }
     }
+    // For every item, also the Facebook-only ones: it helps you judge any price.
+    var soldUrl = Links.buildEbaySoldUrl(item);
+    if (soldUrl) { wrap.appendChild(linkButton(soldUrl, 'eBay sold prices', 'What it really sold for, newest first', 'sold')); }
     return wrap;
   }
 
@@ -1179,7 +1215,12 @@
 
     var edit = h('button', { type: 'button', 'class': 'btn btn-block', 'data-fk': 'edit:' + item.id }, 'Edit');
     edit.addEventListener('click', function () { openEditor(item); });
-    d.appendChild(h('div', { 'class': 'detail-actions' }, edit));
+    var bought = null;
+    if (item.status !== 'bought') {
+      bought = h('button', { type: 'button', 'class': 'btn btn-block', 'data-fk': 'bought:' + item.id }, 'Bought it');
+      bought.addEventListener('click', function () { openBought(item); });
+    }
+    d.appendChild(h('div', { 'class': 'detail-actions' }, bought, edit));
     return d;
   }
 
@@ -1220,12 +1261,17 @@
   //
   // Progress lives in localStorage (SWEEP_KEY), not in memory, because the
   // page is put to sleep (or reloaded) while eBay / Facebook is in front.
-  //   phase 'away'  we sent you to a search; waiting for you to come back
+  //   phase 'away'  we sent you to a search; waiting for you to come back.
+  //                 The panel stays up, so Stop is always there.
   //   phase 'ready' the panel shows the next item; tap "Open next"
   //   phase 'done'  every item has been visited
   // Coming back (visible again, pageshow, or app start) while 'away' moves on
   // to the next item. Those events can fire together, so every step is driven
   // by the stored phase: the second event sees 'ready' and does nothing.
+  //
+  // On an iPad the search can open NEXT TO this page (Split View). Then this
+  // page never goes away, so there is no "came back" moment. If the page is
+  // still on screen a moment after your tap, we move on to the next item.
   //
   // There is deliberately no auto-open. iOS only hands a link to the eBay /
   // Facebook app when you tap it; a link opened by a timer (script) lands in a
@@ -1317,19 +1363,26 @@
     renderCheckPanel();
   }
 
-  // Desktop: the search opened in its own tab (maybe in the background), so
-  // there may never be a "came back" moment. Move on to the next item now.
-  // Deferred so the link's own click finishes first.
-  function advanceAfterDesktopOpen() {
-    if (IS_IOS) { return; }
-    setTimeout(function () {
+  // There may never be a "came back" moment:
+  //   Computer: the search opened in its own tab. Move on to the next item now
+  //   (deferred so the link's own click finishes first).
+  //   iPhone / iPad: wait a moment. If this page is still on screen, the search
+  //   opened next to it (Split View), so move on. If it went away, coming back
+  //   moves on instead (resumeSweep). Only one of the two can happen, because
+  //   both act only on the phase 'away'.
+  var STILL_HERE_MS = 1200;
+  var stillHereTimer = null;
+  function advanceIfStillHere() {
+    clearTimeout(stillHereTimer);
+    stillHereTimer = setTimeout(function () {
+      if (IS_IOS && document.visibilityState !== 'visible') { return; }
       var sw = readSweep();
       if (sw && sw.phase === 'away') {
         sw.lastId = sw.ids[sw.index];
         sw.index += 1;
         settleSweep(sw);
       }
-    }, 0);
+    }, IS_IOS ? STILL_HERE_MS : 0);
   }
 
   // Redraw after a link click, one tick later: the link's own navigation (the
@@ -1344,7 +1397,7 @@
       renderToolbar();
       renderCheckPanel();
     });
-    advanceAfterDesktopOpen();
+    advanceIfStillHere();
   }
 
   function stopSweep() {
@@ -1352,7 +1405,10 @@
     clearSweepStorage();
     renderToolbar();
     renderCheckPanel();
-    if (sw && sw.phase !== 'done') { toast('Stopped after ' + sw.index + ' of ' + sw.ids.length); }
+    if (sw && sw.phase !== 'done') {
+      var seen = sw.phase === 'away' ? sw.index + 1 : sw.index;   // the one that is open now counts
+      toast('Stopped after ' + seen + ' of ' + sw.ids.length);
+    }
   }
 
   function skipSweep() {
@@ -1374,7 +1430,7 @@
       renderToolbar();
       renderCheckPanel();
     });
-    advanceAfterDesktopOpen();
+    advanceIfStillHere();
   }
 
   // --- start sheet ----------------------------------------------------------
@@ -1413,7 +1469,16 @@
   // What the panel should show right now, or null to hide it.
   function checkView() {
     var sw = readSweep();
-    if (!sw || sw.phase === 'away') { return null; }
+    if (!sw) { return null; }
+
+    // You were just sent to this item's search.
+    if (sw.phase === 'away') {
+      var open = itemById(sw.ids[sw.index]);
+      return {
+        mode: 'away', site: sw.site, n: sw.index + 1, total: sw.ids.length,
+        name: (open && str(open.name)) || '(no name)', id: String(sw.ids[sw.index])
+      };
+    }
 
     // The item you just looked at, so you can set its priority.
     var lastItem = sw.lastId !== undefined ? itemById(sw.lastId) : null;
@@ -1436,7 +1501,7 @@
       name: str(item.name) || '(no name)',
       id: String(item.id),
       deal: dealFor(item),
-      usual: priceText(item),
+      usual: [priceText(item), overMaxText(item)].filter(Boolean).join('. '),
       hint: (sw.site === 'facebook' && IS_IOS) ? fbAppHint(item, state.settings || {}) : '',
       url: stepUrl(sw, sw.index)
     };
@@ -1538,6 +1603,15 @@
       h('span', { 'class': 'check-step' }, v.n + ' of ' + v.total),
       h('span', { 'class': 'check-site' }, v.site === 'ebay' ? 'eBay newest' : 'Facebook')));
     inner.appendChild(h('progress', { 'class': 'check-bar', max: v.total, value: v.n, 'aria-label': 'Progress' }));
+    if (v.mode === 'away') {
+      inner.appendChild(h('p', { 'class': 'check-next-label' }, 'Opened'));
+      inner.appendChild(h('p', { 'class': 'check-name' },
+        v.name, ' ', h('span', { 'class': 'id' }, '#' + v.id)));
+      inner.appendChild(h('div', { 'class': 'check-actions is-single' },
+        checkButton('Stop', 'chk:stop', '', stopSweep)));
+      return inner;
+    }
+
     if (v.last) { inner.appendChild(lastCheckedRow(v.last)); }
     // The next item's name, big so it is easy to read at a glance.
     inner.appendChild(h('p', { 'class': 'check-next-label' }, 'Next'));
@@ -1577,13 +1651,15 @@
     if (state.loaded) { fixShownStep(); }
     var v = state.loaded ? checkView() : null;
     if (!v) {
-      // Only hide it: a link inside (Open next) may be the one being clicked right now.
       lastPanelSig = null;
       panel.hidden = true;
       document.body.classList.remove('has-check-panel');
       measureCheckPanel();
       return;
     }
+    // You just tapped a link in this panel. Leave it exactly as it is, so
+    // nothing gets in the way of that tap. It changes when we move on.
+    if (v.mode === 'away' && !panel.hidden) { return; }
     var sig = JSON.stringify(v);
     if (!force && !panel.hidden && sig === lastPanelSig) { return; }
     lastPanelSig = sig;
@@ -1608,64 +1684,199 @@
   }
 
   // ---------------------------------------------------------------------------
-  // To do next: a small checklist for yourself, kept on this device only
-  // (localStorage). Everything typed here is shown with textContent.
+  // To do next: a small checklist, shared by all your devices (buy_todos in
+  // the database). Everything typed here is shown with textContent.
+  //
+  //   sharedTodos   what the database has. A copy is kept on this device
+  //                 (TODO_CACHE_KEY) so the list shows at once.
+  //   waitingTodos  on this device only, not shared yet (TODO_KEY): anything
+  //                 you just added, or added while offline, and the list this
+  //                 device had before to-dos were shared. Ids start "local:".
+  //
+  // syncTodos() sends the waiting ones and fetches the shared list. A waiting
+  // to-do leaves this device only after the database has it, so a lost
+  // connection can't lose one.
   // ---------------------------------------------------------------------------
-  var todos = [];   // [{ id, text, done }] in the order you added them
+  var sharedTodos = [];    // [{ id, text, done }] in the order they were added
+  var waitingTodos = [];
+  var todoSync = { running: false, again: false, failed: false };
+  var todoEpoch = 0;       // counts changes made here, so a slow answer can't undo one
 
-  function newTodoId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+  function newTodoId() { return 'local:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
-  function loadTodos() {
+  function readTodos(key, local) {
     var out = [];
     try {
-      var list = JSON.parse(localStorage.getItem(TODO_KEY) || '[]');
-      if (Array.isArray(list)) {
-        list.slice(0, TODO_MAX).forEach(function (t) {
-          if (t && typeof t.text === 'string' && t.text.trim() !== '') {
-            out.push({ id: str(t.id) || newTodoId(), text: t.text.slice(0, TODO_TEXT_MAX), done: t.done === true });
-          }
-        });
-      }
-    } catch (e) { out = []; }
-    todos = out;
+      var list = JSON.parse(localStorage.getItem(key) || '[]');
+      if (!Array.isArray(list)) { return out; }
+      list.forEach(function (t) {
+        var text = t && typeof t.text === 'string' ? t.text.trim().slice(0, TODO_TEXT_MAX).trim() : '';
+        if (text) { out.push({ id: local ? newTodoId() : t.id, text: text, done: t.done === true }); }
+      });
+    } catch (e) { /* unreadable: treat as empty */ }
+    return out;
   }
 
-  function saveTodos() {
-    try { localStorage.setItem(TODO_KEY, JSON.stringify(todos)); }
-    catch (e) { toast("Couldn't save the list on this device.", true); }
+  function saveWaiting() {
+    try {
+      if (waitingTodos.length) { localStorage.setItem(TODO_KEY, JSON.stringify(waitingTodos)); }
+      else { localStorage.removeItem(TODO_KEY); }
+    } catch (e) { toast("Couldn't save the list on this device.", true); }
+  }
+  function saveSharedCopy() {
+    try { localStorage.setItem(TODO_CACHE_KEY, JSON.stringify(sharedTodos)); } catch (e) { /* not fatal */ }
+  }
+
+  // Signing out: drop the shared list from the screen and this device.
+  // Waiting ones stay, so they can still be sent after the next sign-in.
+  function forgetSharedTodos() {
+    sharedTodos = [];
+    todoSync.failed = false;
+    renderTodos();
+  }
+
+  function isWaiting(t) { return waitingTodos.indexOf(t) !== -1; }
+  function allTodos() { return sharedTodos.concat(waitingTodos); }
+
+  // Sends the waiting to-dos, oldest first, and adds them to `rows`.
+  async function sendWaiting(rows) {
+    while (waitingTodos.length) {
+      var t = waitingTodos[0];
+      var sent = t.done;
+      // Same words, same tick: it is already there (your other device had it
+      // too, or it was saved just before the connection dropped).
+      var row = rows.filter(function (r) { return r.text === t.text && r.done === sent; })[0];
+      if (!row) {
+        row = await DB.addTodo(t.text, sent);
+        rows.push(row);
+      }
+      // You may have ticked or deleted it while it was being sent.
+      if (!isWaiting(t)) {
+        await DB.deleteTodos([row.id]);
+        rows.splice(rows.indexOf(row), 1);
+        continue;
+      }
+      if (t.done !== sent) {
+        await DB.setTodoDone(row.id, t.done);
+        row.done = t.done;
+      }
+      waitingTodos = waitingTodos.filter(function (x) { return x !== t; });
+      saveWaiting();
+      // Keep it on screen, even if the next one fails to send.
+      if (state.userId && !sharedTodos.some(function (x) { return x.id === row.id; })) {
+        sharedTodos.push(row);
+        saveSharedCopy();
+      }
+    }
+  }
+
+  // Never rejects: a problem with the to-do list must not get in the way of the items.
+  async function syncTodos() {
+    if (!state.userId) { return; }
+    if (todoSync.running) { todoSync.again = true; return; }
+    todoSync.running = true;
+    var user = state.userId;
+    try {
+      do {
+        todoSync.again = false;
+        var epoch = todoEpoch;
+        var rows = await DB.listTodos();
+        if (state.userId !== user) { return; }   // signed out meanwhile
+        await sendWaiting(rows);
+        if (state.userId !== user) { return; }
+        if (epoch !== todoEpoch) { todoSync.again = true; continue; }   // changed meanwhile: ask again
+        sharedTodos = rows;
+        saveSharedCopy();
+        todoSync.failed = false;
+      } while (todoSync.again);
+    } catch (e) {
+      todoSync.failed = true;
+    } finally {
+      todoSync.running = false;
+      renderTodos();
+    }
+  }
+
+  // Changes shared to-dos on screen at once, then in the database. If that
+  // fails, undo() puts the screen back.
+  async function changeShared(apply, save, undo) {
+    apply();
+    todoEpoch += 1;
+    renderTodos();
+    try {
+      await save();
+      saveSharedCopy();
+    } catch (e) {
+      undo();
+      renderTodos();
+      handleError(e, "Couldn't save the to-do.");
+    } finally {
+      todoEpoch += 1;
+      syncTodos();
+    }
+  }
+
+  function tickTodo(t, done) {
+    if (isWaiting(t)) {
+      t.done = done;
+      saveWaiting();
+      renderTodos();
+      syncTodos();
+      return;
+    }
+    changeShared(function () { t.done = done; },
+      function () { return DB.setTodoDone(t.id, done); },
+      function () { t.done = !done; });
+  }
+
+  function removeTodos(list) {
+    var ids = list.filter(function (t) { return !isWaiting(t); }).map(function (t) { return t.id; });
+    if (list.some(isWaiting)) {
+      waitingTodos = waitingTodos.filter(function (t) { return list.indexOf(t) === -1; });
+      saveWaiting();
+    }
+    if (!ids.length) { renderTodos(); return; }
+    var before = sharedTodos;
+    changeShared(function () {
+      sharedTodos = sharedTodos.filter(function (t) { return ids.indexOf(t.id) === -1; });
+    }, function () { return DB.deleteTodos(ids); }, function () { sharedTodos = before; });
+  }
+
+  function todoHintText() {
+    if (waitingTodos.length && todoSync.failed) {
+      return plural(waitingTodos.length, 'to-do is', 'to-dos are') + ' saved on this device only. ' +
+        'Your other devices get ' + (waitingTodos.length === 1 ? 'it' : 'them') + ' when the connection is back.';
+    }
+    if (todoSync.failed) { return "Can't reach the shared list right now. This is the last copy."; }
+    return 'Shared by all your devices.';
   }
 
   function renderTodos() {
+    var todos = allTodos();
     var open = todos.filter(function (t) { return !t.done; }).length;
     $('btn-todo').textContent = open ? 'To do (' + open + ')' : 'To do';
 
     var list = $('todo-list');
+    var active = document.activeElement;
+    var fk = active && list.contains(active) ? active.dataset.fk : null;
     clear(list);
     todos.forEach(function (t) {
       var cb = h('input', { type: 'checkbox', 'data-fk': 'todo-cb:' + t.id });
       cb.checked = t.done;
-      cb.addEventListener('change', function () {
-        t.done = cb.checked;
-        saveTodos();
-        renderTodos();
-        focusTodo('todo-cb:' + t.id);
-      });
+      cb.addEventListener('change', function () { tickTodo(t, cb.checked); });
       var del = h('button', {
         type: 'button', 'class': 'icon-btn todo-del', 'data-fk': 'todo-del:' + t.id,
         'aria-label': 'Delete: ' + t.text
       }, '×');
-      del.addEventListener('click', function () {
-        todos = todos.filter(function (x) { return x.id !== t.id; });
-        saveTodos();
-        renderTodos();
-        $('todo-input').focus();
-      });
+      del.addEventListener('click', function () { removeTodos([t]); });
       list.appendChild(h('li', { 'class': 'todo-item' + (t.done ? ' is-done' : '') },
         h('label', { 'class': 'check' }, cb, h('span', { 'class': 'todo-text' }, t.text)),
         del));
     });
     $('todo-empty').hidden = todos.length > 0;
     $('todo-clear').hidden = !todos.some(function (t) { return t.done; });
+    $('todo-hint').textContent = todoHintText();
+    if (fk) { focusTodo(fk); }
   }
 
   function focusTodo(fk) {
@@ -1676,14 +1887,15 @@
   function addTodo(ev) {
     ev.preventDefault();
     var input = $('todo-input');
-    var text = input.value.trim().replace(/\s+/g, ' ');
+    var text = input.value.trim().replace(/\s+/g, ' ').slice(0, TODO_TEXT_MAX).trim();
     if (!text) { input.value = ''; input.focus(); return; }
-    if (todos.length >= TODO_MAX) { toast('The list is full. Delete some first.', true); return; }
-    todos.push({ id: newTodoId(), text: text.slice(0, TODO_TEXT_MAX), done: false });
+    if (allTodos().length >= TODO_MAX) { toast('The list is full. Delete some first.', true); return; }
+    waitingTodos.push({ id: newTodoId(), text: text, done: false });
     input.value = '';
-    saveTodos();
+    saveWaiting();
     renderTodos();
     input.focus();   // ready for the next one
+    syncTodos();
   }
 
   function openTodo() {
@@ -1691,20 +1903,20 @@
     $('todo-sheet').showModal();
     syncModalClass();
     $('todo-sheet').querySelector('.sheet-scroll').scrollTop = 0;
-    if (todos.length === 0) { $('todo-input').focus(); }
+    if (allTodos().length === 0) { $('todo-input').focus(); }
+    syncTodos();     // pick up changes from your other devices
   }
 
   function wireTodo() {
-    loadTodos();
+    sharedTodos = readTodos(TODO_CACHE_KEY, false);
+    waitingTodos = readTodos(TODO_KEY, true);
     renderTodos();
     $('btn-todo').addEventListener('click', openTodo);
     $('todo-x').addEventListener('click', function () { $('todo-sheet').close(); });
     $('todo-sheet').addEventListener('close', syncModalClass);
     $('todo-form').addEventListener('submit', addTodo);
     $('todo-clear').addEventListener('click', function () {
-      todos = todos.filter(function (t) { return !t.done; });
-      saveTodos();
-      renderTodos();
+      removeTodos(allTodos().filter(function (t) { return t.done; }));
     });
   }
 
@@ -1741,6 +1953,7 @@
   async function refresh() {
     if (refreshing || !state.userId) { return; }
     refreshing = true;
+    syncTodos();          // on its own: a to-do problem never holds up the items
     var stale = false;
     if (state.loaded && navigator.onLine === false) { setBanner('Offline, showing saved copy.'); }
     try {
@@ -1836,9 +2049,11 @@
   // ---------------------------------------------------------------------------
   // Confirm dialog
   // ---------------------------------------------------------------------------
-  function confirmDialog(title, message, okLabel) {
+  // calm: true makes the OK button a normal one (red is for deleting).
+  function confirmDialog(title, message, okLabel, calm) {
     return new Promise(function (resolve) {
       var dlg = $('confirm');
+      $('confirm-ok').className = 'btn ' + (calm ? 'btn-primary' : 'btn-danger');
       $('confirm-title').textContent = title;
       $('confirm-text').textContent = message;
       $('confirm-ok').textContent = okLabel || 'OK';
@@ -1851,6 +2066,17 @@
       dlg.showModal();
       $('confirm-cancel').focus();
     });
+  }
+
+  // Before adding: is something with the same search words already on the list?
+  // Resolves to true when it is fine to add.
+  function okToAdd(name) {
+    var twin = state.items.filter(function (it) { return Links.sameSearch(it.name, name); })[0];
+    if (!twin) { return Promise.resolve(true); }
+    var where = twin.status === 'bought' ? 'Bought' :
+      (GROUP_LABEL[groupOf(twin)] + (twin.status === 'paused' ? ' (paused)' : ''));
+    return confirmDialog('Already on your list',
+      '“' + str(twin.name) + '” is in ' + where + '. Add it again?', 'Add anyway', true);
   }
 
   // ---------------------------------------------------------------------------
@@ -2127,6 +2353,7 @@
     }
 
     editorBusy = true;
+    if (!editing && !(await okToAdd(fields.name))) { editorBusy = false; return; }
     var saveBtn = $('editor-save');
     saveBtn.disabled = true;
     saveBtn.textContent = 'Saving…';
@@ -2146,7 +2373,7 @@
         if (rb) { rb.focus({ preventScroll: true }); }
         toast(wasNew ? 'Item added' : 'Item saved');
       } else {
-        toast((wasNew ? 'Item added' : 'Item saved') + ', but the current filters hide it');
+        toast((wasNew ? 'Item added' : 'Item saved') + ', but ' + (whyHidden(row) || 'the current filters hide it'));
       }
     } catch (e) {
       editorBusy = false;
@@ -2206,6 +2433,72 @@
     $('editor').addEventListener('cancel', function (ev) { ev.preventDefault(); cancelEditor(); });
     $('editor').addEventListener('close', syncModalClass);
     $('fab').addEventListener('click', function () { openEditor(null); });
+  }
+
+  // ---------------------------------------------------------------------------
+  // "Bought it": type what you paid, and the item moves to Bought.
+  // ---------------------------------------------------------------------------
+  var buyingId = null;
+  var boughtBusy = false;
+
+  function openBought(item) {
+    buyingId = String(item.id);
+    boughtBusy = false;
+    $('bought-text').textContent = str(item.name) || '(no name)';
+    $('b-paid').value = '';
+    $('b-paid').removeAttribute('aria-invalid');
+    $('b-paid-err').textContent = '';
+    $('b-on').value = todayYmd();
+    $('bought-error').hidden = true;
+    $('bought-save').disabled = false;
+    $('bought-save').textContent = 'Save';
+    $('bought-dialog').showModal();
+    syncModalClass();
+    $('b-paid').focus();
+  }
+
+  async function saveBought(ev) {
+    ev.preventDefault();
+    var item = itemById(buyingId);
+    if (boughtBusy || !item) { return; }
+    var errors = {};
+    var paid = parseMoney($('b-paid').value, errors, 'b-paid', 'Price');
+    if (errors['b-paid']) {
+      showFieldError('b-paid', errors['b-paid']);
+      $('b-paid').focus();
+      return;
+    }
+    boughtBusy = true;
+    $('bought-error').hidden = true;
+    $('bought-save').disabled = true;
+    $('bought-save').textContent = 'Saving…';
+    try {
+      var row = await DB.updateItem(item.id, { status: 'bought', paid_price: paid, paid_on: $('b-on').value || null });
+      mergeItem(row);
+      if (!matchesFilters(row)) { state.expandedId = null; }
+      saveCache();
+      $('bought-dialog').close();
+      renderAll();
+      toast('Moved to Bought: ' + (str(row.name) || '(no name)') + (paid === null ? '' : ', ' + money(paid)));
+    } catch (e) {
+      if (e && e.kind === 'auth') { leaveApp('Your session expired. Please sign in again.'); return; }
+      $('bought-error').textContent = (e && e.message) || "Couldn't save.";
+      $('bought-error').hidden = false;
+      $('bought-save').disabled = false;
+      $('bought-save').textContent = 'Save';
+    } finally {
+      boughtBusy = false;
+    }
+  }
+
+  function wireBought() {
+    $('bought-form').addEventListener('submit', saveBought);
+    $('bought-cancel').addEventListener('click', function () { $('bought-dialog').close(); });
+    $('bought-dialog').addEventListener('close', syncModalClass);
+    $('b-paid').addEventListener('input', function () {
+      $('b-paid-err').textContent = '';
+      $('b-paid').removeAttribute('aria-invalid');
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -2432,6 +2725,7 @@
       return;
     }
     quickAddBusy = true;
+    if (!(await okToAdd(name))) { quickAddBusy = false; return; }
     var btn = $('quick-add-btn');
     btn.disabled = true;
     btn.textContent = 'Adding…';
@@ -2445,7 +2739,7 @@
       saveCache();
       input.value = '';
       renderAll();
-      toast('Added to the top of ' + GROUP_LABEL[groupOf(row)] + ': ' + name + (matchesFilters(row) ? '' : ' (the current filters hide it)'));
+      toast('Added to the top of ' + GROUP_LABEL[groupOf(row)] + ': ' + name + (whyHidden(row) ? ' (' + whyHidden(row) + ')' : ''));
     } catch (e) {
       handleError(e, "Couldn't add the item.");
     } finally {
@@ -2491,6 +2785,7 @@
     wireLogin();
     wireList();
     wireEditor();
+    wireBought();
     wireSettings();
     wireArrange();
     wireCheck();

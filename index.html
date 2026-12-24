@@ -409,7 +409,7 @@
     <ul id="todo-list" class="todo-list"></ul>
     <p id="todo-empty" class="muted">Nothing here yet. Add the things you want to do next.</p>
     <button type="button" id="todo-clear" class="btn btn-block" hidden>Clear finished</button>
-    <p class="hint">Saved on this device only.</p>
+    <p class="hint" id="todo-hint">Shared by all your devices.</p>
   </div>
 </dialog>
 
@@ -427,6 +427,30 @@
       <span class="spacer"></span>
       <button type="button" id="move-cancel" class="btn">Cancel</button>
       <button type="submit" id="move-ok" class="btn btn-primary">Move</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- ============ Bought it: what you paid ============ -->
+<dialog id="bought-dialog" class="confirm" aria-labelledby="bought-title" aria-describedby="bought-text">
+  <form id="bought-form" novalidate>
+    <h2 id="bought-title">Bought it</h2>
+    <p id="bought-text"></p>
+    <div class="field">
+      <label for="b-paid">What did you pay? ($)</label>
+      <input id="b-paid" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done"
+             placeholder="blank if not sure" aria-describedby="b-paid-err">
+      <p class="field-error" id="b-paid-err" role="alert"></p>
+    </div>
+    <div class="field">
+      <label for="b-on">Date bought</label>
+      <input id="b-on" type="date">
+    </div>
+    <p id="bought-error" class="form-error" role="alert" hidden></p>
+    <div class="sheet-actions">
+      <span class="spacer"></span>
+      <button type="button" id="bought-cancel" class="btn">Cancel</button>
+      <button type="submit" id="bought-save" class="btn btn-primary">Save</button>
     </div>
   </form>
 </dialog>

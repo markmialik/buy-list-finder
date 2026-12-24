@@ -526,6 +526,56 @@ test('Facebook app link: null when there is nothing to search', function () {
 });
 
 // ---------------------------------------------------------------------------
+// eBay sold prices
+// ---------------------------------------------------------------------------
+section('eBay sold prices');
+
+test('buildEbaySoldUrl: sold listings only, most recent first', function () {
+  var url = BL.buildEbaySoldUrl({ name: 'seiko -solar', category: 'Wristwatches', condition: 'used' });
+  assertStartsWith(url, EBAY_BASE, 'path');
+  assertEqual(param(url, '_nkw'), 'seiko -solar', 'keywords');
+  assertEqual(param(url, 'LH_Sold'), '1', 'sold');
+  assertEqual(param(url, 'LH_Complete'), '1', 'complete');
+  assertEqual(param(url, '_sop'), '13', 'sort');
+  assertEqual(param(url, '_sacat'), '31387', 'category');
+  assertEqual(param(url, 'LH_ItemCondition'), '3000', 'condition');
+  assertEqual(param(url, 'LH_BIN'), undefined, 'auctions and fixed price both count');
+});
+
+test('buildEbaySoldUrl: keeps the min price, never sends the max', function () {
+  var url = BL.buildEbaySoldUrl({ name: 'sony a7', min_price: 150, max_price: 800 });
+  assertEqual(param(url, '_udlo'), '150', 'min');
+  assertEqual(param(url, '_udhi'), undefined, 'a max would hide what it really sells for');
+});
+
+test('buildEbaySoldUrl: null when there is nothing to search', function () {
+  [null, {}, { name: '' }, { name: '-solar' }].forEach(function (item) {
+    assertNull(BL.buildEbaySoldUrl(item), 'sold link for ' + show(item));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// sameSearch: is this already on the list?
+// ---------------------------------------------------------------------------
+section('sameSearch');
+
+test('sameSearch: ignores case, spaces, word order, quotes and minus words', function () {
+  assertEqual(BL.sameSearch('Sony A7', '  sony   a7 '), true, 'case and spaces');
+  assertEqual(BL.sameSearch('tudor prince quartz', 'quartz tudor prince'), true, 'word order');
+  assertEqual(BL.sameSearch('knipex “97 01 125”', 'knipex 97 01 125'), true, 'quotes');
+  assertEqual(BL.sameSearch('seiko quartz -solar', 'seiko quartz'), true, 'minus words');
+  assertEqual(BL.sameSearch("snow jacket men’s", "snow jacket men's"), true, 'curly apostrophe');
+});
+
+test('sameSearch: different things stay different', function () {
+  assertEqual(BL.sameSearch('sony rx100', 'sony rx100 v'), false, 'extra word');
+  assertEqual(BL.sameSearch('tudor prince bracelet', 'tudor prince bracelet 19mm'), false, 'size');
+  assertEqual(BL.sameSearch('seiko 7a28', 'seiko 7a38'), false, 'model number');
+  assertEqual(BL.sameSearch('', ''), false, 'two blanks are not a match');
+  assertEqual(BL.sameSearch('-solar', '-solar'), false, 'nothing to search');
+});
+
+// ---------------------------------------------------------------------------
 // Summary
 // ---------------------------------------------------------------------------
 var total = passed + failures.length;

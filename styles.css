@@ -646,6 +646,12 @@ body.is-arranging .quick-add { display: none; }   /* nothing to add while arrang
 .linkbtn .sub { font-size: 13px; font-weight: 500; opacity: .85; margin-top: 2px; }
 .linkbtn.ending { background: var(--ending); }
 .linkbtn.fb { background: var(--fb); }
+/* Sold prices is for looking, not buying: a quiet outline under the search buttons */
+.linkbtn.sold {
+  grid-column: 1 / -1;
+  background: var(--sheet); color: var(--ink);
+  border: 1px solid var(--rule-strong);
+}
 .linkbtn.is-disabled {
   background: transparent;
   color: var(--ink-2);
@@ -671,7 +677,7 @@ body.is-arranging .quick-add { display: none; }   /* nothing to add while arrang
 @media (max-width: 480px) { .alert-row .alert-link { flex-basis: 100%; } }
 .link-group .fb-hint { margin-top: 6px; }
 
-.detail-actions { display: flex; }
+.detail-actions { display: flex; gap: 8px; }
 .detail-actions .btn { background: var(--sheet); }
 
 /* ---------- Empty state, bottom bar, toast ---------- */
@@ -806,13 +812,14 @@ body.is-arranging .fab { display: none; }
   clip-path: polygon(16px 0, 100% 0, 100% 100%, 16px 100%, 0 50%);
 }
 .pricetag.big::before { left: 10px; width: 8px; height: 8px; margin-top: -4px; background: var(--sheet); }
-.pricetag.big.is-cap { height: 42px; padding: 0 14px; font-size: 24px; }
+.pricetag.big.is-cap { height: 42px; padding: 0 14px; font-size: 24px; clip-path: none; }
 .check-deal-text { display: flex; flex-direction: column; min-width: 0; }
 .check-deal-label { font-size: 15px; font-weight: 650; }
 .check-deal-usual { font-size: 14px; color: var(--ink-2); }
 .check-done { font-size: 19px; font-weight: 750; }
 .check-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
 .check-actions .btn { min-height: 48px; padding: 0 8px; }
+.check-actions.is-single { grid-template-columns: 1fr; }
 .check-actions .btn-primary { grid-column: 1 / -1; min-height: 56px; font-size: 18px; }
 
 body.has-check-panel .dock { display: none; }
@@ -882,6 +889,13 @@ dialog.confirm {
 }
 dialog.confirm h2 { font-size: 19px; margin-bottom: 8px; }
 dialog.confirm p { margin-bottom: 18px; overflow-wrap: anywhere; }
+#bought-text { font-weight: 600; }
+#bought-form input[type="date"] {
+  -webkit-appearance: none; appearance: none;
+  display: block; width: 100%; min-height: 44px; padding: 10px 12px;
+  font-size: 16px;   /* 16px stops iOS from zooming on focus */
+  background: var(--sheet); border: 1px solid var(--rule-strong); border-radius: 12px; color: var(--ink);
+}
 
 /* Phones: sheets are full screen */
 @media (max-width: 639px) {

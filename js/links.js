@@ -35,6 +35,8 @@
         condition: 'LH_ItemCondition', // verified
         buyItNow: 'LH_BIN',          // verified
         auction: 'LH_Auction',       // verified
+        sold: 'LH_Sold',             // sold items only (documented by several third parties, Dec 2026)
+        complete: 'LH_Complete',     // always sent together with LH_Sold
         sort: '_sop'                 // verified
       },
       // No distance filter on eBay: everything ships, so searches are nationwide.
@@ -43,7 +45,8 @@
       // _sop values. 10 = Newly listed, 1 = Ending soonest (both appear in
       // captured URLs and third-party docs; the on-page sort label itself
       // was not seen live).
-      sort: { newlyListed: 10, endingSoonest: 1 },
+      // 13 = End date: recent first (the newest sales, for sold prices).
+      sort: { newlyListed: 10, endingSoonest: 1, endedRecently: 13 },
 
       // LH_ItemCondition values. 1000 = New, 3000 = Used, 7000 = For parts or
       // not working. 'any' / null = parameter omitted.
@@ -195,6 +198,18 @@
     return parseTerms(item.name).include !== '';
   }
 
+  // Would these two names search for the same thing? Used to warn before the
+  // same item is added twice. Ignores capitals, extra spaces, word order,
+  // quote marks and minus words. Two names with nothing to search never match.
+  function sameSearch(nameA, nameB) {
+    function key(name) {
+      return parseTerms(name).include.toLowerCase().replace(/"/g, ' ')
+        .split(/\s+/).filter(function (w) { return w !== ''; }).sort().join(' ');
+    }
+    var a = key(nameA);
+    return a !== '' && a === key(nameB);
+  }
+
   // ---------------------------------------------------------------------------
   // eBay
   // ---------------------------------------------------------------------------
@@ -293,6 +308,30 @@
     return buildEbayUrl(item, settings, 'auction');
   }
 
+  // What it really sold for: finished sales (auctions and fixed price),
+  // newest first. eBay may ask you to sign in to see these.
+  // The min price is kept because it hides cheap accessories. The max price is
+  // left out on purpose: it would hide what the item really sells for.
+  function buildEbaySoldUrl(item) {
+    if (!canSearch(item)) { return null; }
+    var c = CODES.ebay;
+    var p = c.param;
+    var pairs = [
+      [p.keywords, ebayKeywords(item), 'kw'],
+      [p.category, ebayCategoryId(item.category)],
+      [p.sold, 1],
+      [p.complete, 1],
+      [p.sort, c.sort.endedRecently]
+    ];
+    var lo = toNumber(item.min_price);
+    if (lo !== null) { pairs.push([p.minPrice, numStr(lo)]); }
+    var cond = item.condition;
+    if (cond && Object.prototype.hasOwnProperty.call(c.condition, cond)) {
+      pairs.push([p.condition, c.condition[cond]]);
+    }
+    return c.base + '?' + buildQuery(pairs);
+  }
+
   // ---------------------------------------------------------------------------
   // Facebook Marketplace
   // ---------------------------------------------------------------------------
@@ -357,8 +396,10 @@
     CODES: CODES,
     parseTerms: parseTerms,
     canSearch: canSearch,
+    sameSearch: sameSearch,
     buildEbayNewUrl: buildEbayNewUrl,
     buildEbayEndingUrl: buildEbayEndingUrl,
+    buildEbaySoldUrl: buildEbaySoldUrl,
     buildFacebookUrl: buildFacebookUrl,
     buildFacebookAppUrl: buildFacebookAppUrl,
     ebayCategoryId: ebayCategoryId
